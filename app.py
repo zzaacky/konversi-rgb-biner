@@ -1,206 +1,130 @@
-import os
-import tempfile
-import zipfile
-import cv2
-import gradio as gr
-import numpy as np
+%%writefile app.py
+import streamlit as st
+import streamlit.components.v1 as components
+import cv2, numpy as np, io, zipfile
+from PIL import Image
 
+st.set_page_config(page_title="Konversi RGB - Keabuan - Biner", layout="wide", initial_sidebar_state="collapsed")
 
-# 1. LOGIKA PEMROSESAN CITRA
-def konversi_citra(gambar_rgb):
-  if gambar_rgb is None:
-    return (
-        None,
-        None,
-        None,
-        gr.update(visible=False),
-        gr.update(visible=False),
-    )
-  gray = (
-      cv2.cvtColor(gambar_rgb, cv2.COLOR_RGB2GRAY)
-      if len(gambar_rgb.shape) == 3
-      else gambar_rgb
-  )
-  _, biner = cv2.threshold(gray, 128, 255, cv2.THRESH_BINARY)
-  # Kembalikan hasil konversi baru + sembunyikan file download lama & modal
-  return (
-      gambar_rgb,
-      gray,
-      biner,
-      gr.update(visible=False),
-      gr.update(visible=False),
-  )
+for k, v in [("img_rgb", None), ("img_gray", None), ("img_biner", None), ("app_closed", False), ("zip_bytes", None), ("uploader_key", 0)]:
+    if k not in st.session_state: st.session_state[k] = v
 
+st.markdown("""
+<style>
+.stApp { background-color: #00FFFF !important; }
+.block-container { padding: 2rem 1rem !important; max-width: 1050px !important; }
+.matlab-title { background: #EDB120; color: #000; font-weight: bold; font-size: clamp(18px, 2.5vw, 22px); text-align: center; padding: 10px 30px; margin: 0 auto 24px; width: fit-content; border-radius: 2px; box-shadow: 0 2px 6px rgba(0,0,0,0.12); }
+.img-label { color: #000; font-weight: bold; font-size: 16px; text-align: center; margin-bottom: 8px; }
+.empty-box { background: #FFF; color: #555; height: 230px; width: 100%; border: 1px solid #999; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 14px; text-align: center; padding: 12px; }
+div[data-testid="stImage"] { background: #FFF !important; padding: 3px !important; border: 1px solid #999 !important; width: fit-content !important; max-width: 100% !important; margin: 0 auto !important; box-sizing: border-box !important; }
+div[data-testid="stImage"] img { max-height: 230px !important; width: auto !important; max-width: 100% !important; object-fit: contain !important; display: block !important; opacity: 1 !important; }
+.custom-temp-loader { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 100% !important; min-height: 230px !important; background: #FFF !important; border: 1px solid #999 !important; box-sizing: border-box !important; display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; text-align: center !important; padding: 12px !important; z-index: 50 !important; }
+.loader-spin { border: 4px solid #E5E7EB; border-top: 4px solid #EDB120; border-radius: 50%; width: 36px; height: 36px; animation: spin 0.7s linear infinite; margin: 0 auto 10px auto; }
+@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+div[data-testid="stButton"], div[data-testid="stDownloadButton"] { width: 100% !important; }
+div[data-testid="stButton"] > button, div[data-testid="stDownloadButton"] > button { width: 100% !important; height: 40px !important; background: #F0F0F0 !important; color: #000 !important; border: 1px solid #767676 !important; border-radius: 3px !important; font-weight: 500 !important; font-size: 15px !important; }
+div[data-testid="stButton"] > button:hover, div[data-testid="stDownloadButton"] > button:hover { background: #E0E0E0 !important; border-color: #000 !important; }
+div[data-testid="stFileUploader"] { position: fixed !important; top: -9999px !important; left: -9999px !important; opacity: 0 !important; }
+.matlab-watermark { background: #EDB120; color: #000; font-size: 14px; font-weight: 600; padding: 5px 14px; float: right; margin-top: 22px; border-radius: 2px; }
+@media (max-width: 768px) { .empty-box, .custom-temp-loader { height: 180px !important; min-height: 180px !important; } div[data-testid="stImage"] img { max-height: 180px !important; } .matlab-watermark { float: none !important; display: block !important; text-align: center !important; margin: 18px auto 0 !important; width: fit-content !important; } }
+header[data-testid="stHeader"] { background: transparent !important; }
+</style>
+""", unsafe_allow_html=True)
 
-def proses_dari_tombol_open(file_obj):
-  if file_obj is None:
-    return (
-        None,
-        None,
-        None,
-        gr.update(visible=False),
-        gr.update(visible=False),
-    )
-  img_bgr = cv2.imread(file_obj.name)
-  if img_bgr is None:
-    gr.Warning("Format file tidak didukung.")
-    return (
-        None,
-        None,
-        None,
-        gr.update(visible=False),
-        gr.update(visible=False),
-    )
-  return konversi_citra(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
+def proses_gambar(f):
+    pil_img = Image.open(f).convert("RGB")
+    pil_img.thumbnail((650, 650))
+    img_rgb = np.array(pil_img)
+    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
+    _, biner = cv2.threshold(gray, 128, 255, cv2.THRESH_BINARY)
+    st.session_state.img_rgb, st.session_state.img_gray, st.session_state.img_biner, st.session_state.zip_bytes = img_rgb, gray, biner, None
 
+def buat_zip(gray, biner):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("hasil_keabuan.png", cv2.imencode(".png", gray)[1].tobytes())
+        zf.writestr("hasil_biner.png", cv2.imencode(".png", biner)[1].tobytes())
+    return buf.getvalue()
 
-def buka_modal_simpan(gray, biner):
-  if gray is None or biner is None:
-    gr.Warning("Belum ada gambar untuk disimpan! Silakan pilih gambar dulu.")
-    return gr.update(visible=False), gr.update(visible=False)
-  return gr.update(visible=True), gr.update(visible=False)
+@st.dialog("Konfirmasi Penyimpanan")
+def modal_simpan():
+    st.markdown("Apakah Anda yakin ingin menyimpan hasil **Citra Keabuan** dan **Citra Biner**?")
+    c1, c2 = st.columns(2)
+    if c1.button("Batal", use_container_width=True): st.rerun()
+    if c2.button("Ya, Simpan", type="primary", use_container_width=True):
+        st.session_state.zip_bytes = buat_zip(st.session_state.img_gray, st.session_state.img_biner)
+        st.rerun()
 
+if st.session_state.app_closed:
+    st.warning("Aplikasi telah ditutup. Muat ulang (Refresh) halaman untuk membukanya kembali.")
+else:
+    st.markdown('<div class="matlab-title">Konversi RGB - Keabuan - Biner</div>', unsafe_allow_html=True)
+    cols = st.columns(3)
+    for col, (judul, img, teks_kosong) in zip(cols, [("File RGB", st.session_state.img_rgb, "Belum ada gambar"), ("Citra Keabuan", st.session_state.img_gray, "Menunggu konversi"), ("Citra Biner", st.session_state.img_biner, "Menunggu konversi")]):
+        with col:
+            st.markdown(f'<div class="img-label">{judul}</div>', unsafe_allow_html=True)
+            if img is not None: st.image(img)
+            else: st.markdown(f'<div class="empty-box">{teks_kosong}</div>', unsafe_allow_html=True)
 
-def eksekusi_simpan(gray, biner):
-  temp_dir = tempfile.mkdtemp()
-  path_gray = os.path.join(temp_dir, "hasil_keabuan.png")
-  path_biner = os.path.join(temp_dir, "hasil_biner.png")
-  zip_path = os.path.join(temp_dir, "Hasil_Keabuan_dan_Biner.zip")
-  cv2.imwrite(path_gray, gray)
-  cv2.imwrite(path_biner, biner)
-  with zipfile.ZipFile(zip_path, "w") as zf:
-    zf.write(path_gray, arcname="hasil_keabuan.png")
-    zf.write(path_biner, arcname="hasil_biner.png")
-  gr.Info(
-      "Citra Keabuan dan Biner berhasil disimpan! Silakan unduh file di bawah."
-  )
-  return gr.update(visible=False), gr.update(value=zip_path, visible=True)
+    st.write("")
+    b1, b2, b3, b4 = st.columns(4)
+    with b1:
+        if st.button("open", use_container_width=True):
+            components.html(f"""<script>
+            const doc = window.parent.document;
+            doc.querySelectorAll('.custom-temp-loader').forEach(el => el.remove());
+            const fileInput = doc.querySelector('input[type="file"]');
+            if (fileInput) {{
+                fileInput.addEventListener('change', function() {{
+                    if (this.files && this.files.length > 0) {{
+                        const nama = this.files[0].name;
+                        const kolom = doc.querySelectorAll('div[data-testid="stHorizontalBlock"]')[0].querySelectorAll('div[data-testid="stColumn"]');
+                        const pesan = ['Memuat file baru:<br><span style="color:#D97706;">' + nama + '</span>', 'Sedang memproses<br>Citra Keabuan...', 'Sedang memproses<br>Citra Biner...'];
+                        kolom.forEach((k, idx) => {{
+                            if (idx < 3) {{
+                                const blok = k.querySelectorAll('div[data-testid="stElementContainer"]')[1];
+                                if (blok) {{
+                                    blok.style.position = 'relative'; blok.style.minHeight = '230px';
+                                    const d = doc.createElement('div'); d.className = 'custom-temp-loader';
+                                    d.innerHTML = '<div class="loader-spin"></div><div style="font-weight:600;color:#111;font-size:14px;">' + pesan[idx] + '</div>';
+                                    blok.appendChild(d);
+                                }}
+                            }}
+                        }});
+                    }}
+                }}, {{ once: true }});
+                fileInput.click();
+            }}
+            </script>""", height=0)
+    with b2:
+        if st.button("simpan", use_container_width=True):
+            if st.session_state.img_gray is None: st.toast("⚠️ Belum ada gambar untuk disimpan!")
+            else: modal_simpan()
+    with b3:
+        if st.button("reset", use_container_width=True):
+            for k in ["img_rgb", "img_gray", "img_biner", "zip_bytes"]: st.session_state[k] = None
+            st.session_state.uploader_key += 1
+            st.rerun()
+    with b4:
+        if st.button("keluar", use_container_width=True):
+            st.session_state.app_closed = True
+            st.rerun()
 
+    components.html(f"""<script>/* clean-{st.session_state.uploader_key} */
+    const d = window.parent.document;
+    d.querySelectorAll('.custom-temp-loader').forEach(el => el.remove());
+    d.querySelectorAll('div[data-testid="stElementContainer"]').forEach(el => el.style.minHeight = '');
+    </script>""", height=0)
 
-def tutup_modal_simpan():
-  gr.Info("Penyimpanan dibatalkan.")
-  return gr.update(visible=False)
+    up = st.file_uploader("hidden", type=["jpg", "jpeg", "png", "bmp"], label_visibility="collapsed", key=f"up_{st.session_state.uploader_key}")
+    if up:
+        proses_gambar(up)
+        st.session_state.uploader_key += 1
+        st.toast("✅ Konversi citra selesai!")
+        st.rerun()
 
+    if st.session_state.zip_bytes:
+        st.success("✅ Citra Keabuan dan Biner siap diunduh:")
+        st.download_button("⬇️ Unduh Hasil_Keabuan_dan_Biner.zip", st.session_state.zip_bytes, "Hasil_Keabuan_dan_Biner.zip", "application/zip", use_container_width=True)
 
-def reset_tampilan():
-  return (
-      None,
-      None,
-      None,
-      None,
-      gr.update(visible=False),
-      gr.update(visible=False),
-  )
-
-
-def keluar_aplikasi():
-  return gr.update(visible=False), gr.update(visible=True)
-
-
-# 2. DESAIN TAMPILAN & MODAL ELEGAN
-custom_css = """
-.matlab-container { background-color: #00FFFF !important; padding: 25px !important; border-radius: 8px !important; border: 2px solid #008B8B !important; }
-.matlab-title { background-color: #EDB120 !important; color: #000000 !important; font-weight: bold !important; font-size: 20px !important; text-align: center !important; padding: 8px 24px !important; margin: 0 auto 20px auto !important; width: fit-content !important; border-radius: 2px !important; }
-.matlab-watermark { background-color: #EDB120 !important; color: #000000 !important; font-size: 13px !important; padding: 4px 12px !important; float: right !important; margin-top: 15px !important; border-radius: 2px !important; }
-.matlab-btn { background-color: #E6E6E6 !important; color: #000000 !important; border: 1px solid #888888 !important; border-radius: 4px !important; }
-.matlab-btn:hover { background-color: #D4D4D4 !important; }
-
-.modal-overlay { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; background-color: rgba(15, 23, 42, 0.72) !important; backdrop-filter: blur(4px) !important; z-index: 9999 !important; display: flex !important; justify-content: center !important; align-items: center !important; padding: 16px !important; }
-.modal-box { background: #FFFFFF !important; border: none !important; border-top: 6px solid #EDB120 !important; border-radius: 14px !important; padding: 28px 24px 24px 24px !important; max-width: 440px !important; width: 100% !important; height: auto !important; min-height: unset !important; flex-grow: 0 !important; box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45) !important; animation: modalPop 0.25s ease-out !important; }
-@keyframes modalPop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
-.modal-content-html { text-align: center !important; font-family: system-ui, sans-serif !important; }
-.modal-icon { width: 52px; height: 52px; background-color: #FEF3C7; color: #D97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 14px auto; font-size: 26px; }
-.modal-heading { color: #111827 !important; font-size: 20px !important; font-weight: 700 !important; margin: 0 0 8px 0 !important; }
-.modal-desc { color: #374151 !important; font-size: 15px !important; line-height: 1.55 !important; margin: 0 0 20px 0 !important; }
-.modal-highlight { color: #B45309 !important; font-weight: 700 !important; background-color: #FEF3C7 !important; padding: 1px 6px !important; border-radius: 4px !important; }
-.btn-modal-confirm { background: linear-gradient(135deg, #F59E0B, #D97706) !important; color: #FFFFFF !important; border: none !important; border-radius: 8px !important; font-weight: 600 !important; }
-.btn-modal-cancel { background-color: #F3F4F6 !important; color: #374151 !important; border: 1px solid #D1D5DB !important; border-radius: 8px !important; font-weight: 600 !important; }
-@media (max-width: 480px) { .modal-box { padding: 20px 16px !important; } .modal-heading { font-size: 18px !important; } .modal-desc { font-size: 14px !important; } }
-"""
-
-# 3. STRUKTUR ANTARMUKA & EVENT
-with gr.Blocks(title="Konversi RGB - Keabuan - Biner") as demo:
-  with gr.Column(elem_classes="matlab-container") as main_panel:
-    gr.HTML(
-        '<div class="matlab-title">Konversi RGB - Keabuan - Biner</div>'
-    )
-    with gr.Row():
-      img_rgb = gr.Image(
-          label="File RGB", type="numpy", interactive=True, height=250
-      )
-      img_gray = gr.Image(
-          label="Citra Keabuan", type="numpy", interactive=False, height=250
-      )
-      img_biner = gr.Image(
-          label="Citra Biner", type="numpy", interactive=False, height=250
-      )
-    with gr.Row():
-      btn_open = gr.UploadButton(
-          "open", file_types=["image"], elem_classes="matlab-btn"
-      )
-      btn_simpan = gr.Button("simpan", elem_classes="matlab-btn")
-      btn_reset = gr.Button("reset", elem_classes="matlab-btn")
-      btn_keluar = gr.Button("keluar", elem_classes="matlab-btn")
-    file_download = gr.File(
-        label="Unduh Hasil (Keabuan & Biner)", visible=False
-    )
-    gr.HTML(
-        '<div class="matlab-watermark">Dibuat : Zacky Haekal Fickry</div>'
-    )
-
-  with gr.Column(visible=False, elem_classes="modal-overlay") as modal_simpan:
-    with gr.Column(elem_classes="modal-box"):
-      gr.HTML("""
-                <div class="modal-content-html">
-                    <div class="modal-icon">💾</div>
-                    <h3 class="modal-heading">Konfirmasi Penyimpanan</h3>
-                    <p class="modal-desc">Apakah Anda yakin ingin menyimpan hasil <span class="modal-highlight">Citra Keabuan</span> dan <span class="modal-highlight">Citra Biner</span>?</p>
-                </div>
-            """)
-      with gr.Row():
-        btn_batal_simpan = gr.Button("Batal", elem_classes="btn-modal-cancel")
-        btn_ya_simpan = gr.Button(
-            "Ya, Simpan", elem_classes="btn-modal-confirm"
-        )
-
-  with gr.Column(visible=False) as closed_panel:
-    gr.Markdown(
-        "### Aplikasi telah ditutup. Jalankan ulang sel untuk membukanya"
-        " kembali."
-    )
-
-  # Saat pilih gambar baru lewat tombol 'open' maupun kotak 'File RGB',
-  # ketiga gambar langsung diperbarui & file unduhan lama otomatis disembunyikan
-  btn_open.upload(
-      proses_dari_tombol_open,
-      btn_open,
-      [img_rgb, img_gray, img_biner, file_download, modal_simpan],
-  )
-  img_rgb.upload(
-      konversi_citra,
-      img_rgb,
-      [img_rgb, img_gray, img_biner, file_download, modal_simpan],
-  )
-  # Jika pengguna menekan ikon 'X' (hapus gambar) pada kotak File RGB, kosongkan semua
-  img_rgb.clear(
-      reset_tampilan,
-      None,
-      [img_rgb, img_gray, img_biner, btn_open, file_download, modal_simpan],
-  )
-
-  btn_simpan.click(
-      buka_modal_simpan, [img_gray, img_biner], [modal_simpan, file_download]
-  )
-  btn_ya_simpan.click(
-      eksekusi_simpan, [img_gray, img_biner], [modal_simpan, file_download]
-  )
-  btn_batal_simpan.click(tutup_modal_simpan, None, [modal_simpan])
-  btn_reset.click(
-      reset_tampilan,
-      None,
-      [img_rgb, img_gray, img_biner, btn_open, file_download, modal_simpan],
-  )
-  btn_keluar.click(keluar_aplikasi, None, [main_panel, closed_panel])
-
-if __name__ == "__main__":
-  demo.launch(share=True, css=custom_css)
+    st.markdown('<div class="matlab-watermark">Dibuat : Zacky Haekal Fickry</div>', unsafe_allow_html=True)
