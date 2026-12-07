@@ -109,21 +109,52 @@ else:
             st.session_state.app_closed = True
             st.rerun()
 
-    components.html(f"""<script>/* clean-{st.session_state.uploader_key} */
+    components.html(
+        f"""<script>/* clean-{st.session_state.uploader_key} */
     const d = window.parent.document;
     d.querySelectorAll('.custom-temp-loader').forEach(el => el.remove());
     d.querySelectorAll('div[data-testid="stElementContainer"]').forEach(el => el.style.minHeight = '');
-    </script>""", height=0)
+    </script>""",
+        height=0,
+    )
 
-    up = st.file_uploader("hidden", type=["jpg", "jpeg", "png", "bmp"], label_visibility="collapsed", key=f"up_{st.session_state.uploader_key}")
+    up = st.file_uploader(
+        "hidden",
+        type=[
+            "jpg",
+            "jpeg",
+            "png",
+            "bmp",
+            "tif",
+            "tiff",
+            "webp",
+            "gif",
+            "ico",
+            "jfif",
+            "ppm",
+            "pgm",
+            "pbm",
+        ],
+        label_visibility="collapsed",
+        key=f"up_{st.session_state.uploader_key}",
+    )
     if up:
-        proses_gambar(up)
-        st.session_state.uploader_key += 1
-        st.toast("✅ Konversi citra selesai!")
-        st.rerun()
+      proses_gambar(up)
+      st.session_state.uploader_key += 1
+      st.toast("✅ Konversi citra selesai!")
+      st.rerun()
 
     if st.session_state.zip_bytes:
-        st.success("✅ Citra Keabuan dan Biner siap diunduh:")
-        st.download_button("⬇️ Unduh Hasil_Keabuan_dan_Biner.zip", st.session_state.zip_bytes, "Hasil_Keabuan_dan_Biner.zip", "application/zip", use_container_width=True)
+      st.success("✅ Citra Keabuan dan Biner siap diunduh:")
+      st.download_button(
+          "⬇️ Unduh Hasil_Keabuan_dan_Biner.zip",
+          st.session_state.zip_bytes,
+          "Hasil_Keabuan_dan_Biner.zip",
+          "application/zip",
+          use_container_width=True,
+      )
 
-    st.markdown('<div class="matlab-watermark">Dibuat : Zacky Haekal Fickry</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="matlab-watermark">Dibuat : Zacky Haekal Fickry</div>',
+        unsafe_allow_html=True,
+    )
